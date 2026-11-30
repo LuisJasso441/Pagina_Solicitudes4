@@ -23,14 +23,14 @@ $departamento = $_SESSION['departamento'];
 $dept_lower = strtolower($departamento);
 
 // Verificar que el usuario tenga acceso (Normatividad, Ventas, Laboratorio o Dirección)
-$departamentos_permitidos = ['normatividad', 'ventas', 'laboratorio', 'direccion', 'dirección', 'ptar'];
+$departamentos_permitidos = ['normatividad', 'ventas', 'laboratorio', 'direccion', 'dirección', 'ptar', 'almacen_residuos'];
 if (!in_array($dept_lower, $departamentos_permitidos)) {
     header('Location: ' . URL_BASE . 'dashboard/departamento.php');
     exit;
 }
 
 // Determinar vista y permisos
-$puede_crear = in_array($dept_lower, ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar']);
+$puede_crear = in_array($dept_lower, ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar', 'almacen_residuos']);
 $es_laboratorio = $dept_lower == 'laboratorio';
 $es_direccion = in_array($dept_lower, ['direccion', 'dirección']);
 
@@ -317,6 +317,26 @@ foreach ($documentos as $doc) {
                            && !$doc['marcado_visto'] && $doc['estado'] !== 'completado';
     $doc['_comentarios'] = contar_comentarios_documento($doc['id']);
     $documentos_ui[] = $doc;
+}
+
+// Base Global: agrupar por año y, dentro de cada año, por mes de solicitud (más reciente primero),
+// como el listado por día de SEC.
+// Base Local: un solo grupo sin encabezados (se ve igual que antes).
+$meses_es = [1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+             'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+$grupos_anio = [];
+if ($filtro_ubicacion === 'global') {
+    foreach ($documentos_ui as $doc) {
+        $ts = strtotime($doc['fecha_solicitud'] ?? '') ?: time();
+        $grupos_anio[date('Y', $ts)][date('Y-m', $ts)][] = $doc;
+    }
+    krsort($grupos_anio);
+    foreach ($grupos_anio as &$meses_del_anio) {
+        krsort($meses_del_anio);
+    }
+    unset($meses_del_anio);
+} else {
+    $grupos_anio[''][''] = $documentos_ui;
 }
 ?>
 <!DOCTYPE html>
@@ -714,6 +734,66 @@ foreach ($documentos as $doc) {
         .sol-sg td:first-child { width: 60%; font-weight: 600; color: var(--sol-muted); background: var(--sol-bg-soft); }
         .sol-sg td:last-child { text-align: center; font-family: var(--sol-mono); }
 
+        /* ---------- Agrupación por año (Base Global) ---------- */
+        .sol-anio { border: 0; background: transparent; margin-bottom: 1rem; }
+        .sol-anio__btn {
+            background: var(--sol-card);
+            border: 1px solid var(--sol-border);
+            border-radius: 14px !important;
+            box-shadow: var(--sol-shadow-sm);
+            color: var(--sol-text);
+            font-size: 1.05rem;
+            font-weight: 700;
+            padding: 0.95rem 1.2rem;
+        }
+        .sol-anio__btn:not(.collapsed) {
+            background: linear-gradient(120deg, var(--sol-1) 0%, var(--sol-2) 100%);
+            border-color: transparent;
+            color: #fff;
+            box-shadow: var(--sol-shadow);
+        }
+        .sol-anio__btn:not(.collapsed)::after { filter: brightness(0) invert(1); }
+        .sol-anio__btn:focus { box-shadow: var(--sol-shadow-sm); }
+        .sol-anio__btn i.bi-calendar-range { margin-right: 0.6rem; }
+        .sol-anio__btn:not(.collapsed) .sol-mes__n {
+            background: rgba(255, 255, 255, 0.18);
+            border-color: rgba(255, 255, 255, 0.35);
+            color: #fff;
+        }
+        .sol-anio > .accordion-collapse > .accordion-body { padding: 0.9rem 0 0 0.75rem; }
+
+        /* ---------- Agrupación por mes (Base Global) ---------- */
+        .sol-mes { border: 0; background: transparent; margin-bottom: 0.75rem; }
+        .sol-mes__btn {
+            background: var(--sol-card);
+            border: 1px solid var(--sol-border);
+            border-left: 6px solid var(--sol-1);
+            border-radius: 12px !important;
+            box-shadow: var(--sol-shadow-sm);
+            color: var(--sol-text);
+            font-weight: 600;
+            padding: 0.8rem 1.1rem;
+        }
+        .sol-mes__btn:not(.collapsed) {
+            background: var(--sol-soft);
+            color: var(--sol-2);
+            border-left-color: var(--sol-2);
+            box-shadow: var(--sol-shadow-sm);
+        }
+        .sol-mes__btn:focus { box-shadow: var(--sol-shadow-sm); border-color: var(--sol-border); }
+        .sol-mes__btn i.bi-calendar3 { color: var(--sol-1); margin-right: 0.6rem; }
+        .sol-mes__n {
+            margin-left: 0.75rem;
+            padding: 0.15rem 0.6rem;
+            border-radius: 20px;
+            background: var(--sol-bg-soft);
+            border: 1px solid var(--sol-border);
+            color: var(--sol-muted);
+            font-size: 0.72rem;
+            font-weight: 600;
+        }
+        .sol-mes .accordion-body { padding: 0.9rem 0 0.25rem; }
+
         /* ---------- Vista tabla ---------- */
         .sol-listado .sol-tabla-wrap { display: none; }
         .sol-listado.is-tabla .sol-grid { display: none; }
@@ -785,7 +865,15 @@ foreach ($documentos as $doc) {
 <body>
     <div class="dashboard-container">
 
-        <?php include __DIR__ . '/../../includes/sidebar/sidebar_colaborativo.php'; ?>
+        <?php
+        // Almacén de Residuos conserva su sidebar SEC; el resto usa el colaborativo
+        $dept_sidebar_ssc = strtolower($_SESSION['departamento_codigo'] ?? $_SESSION['departamento'] ?? '');
+        if ($dept_sidebar_ssc === 'almacen_residuos') {
+            include __DIR__ . '/../../includes/sidebar/sidebar_sec.php';
+        } else {
+            include __DIR__ . '/../../includes/sidebar/sidebar_colaborativo.php';
+        }
+        ?>
 
         <main class="main-content">
             <div class="content-wrapper">
@@ -877,6 +965,7 @@ foreach ($documentos as $doc) {
                                             <option value="Ventas" <?= $filtro_departamento == 'Ventas' ? 'selected' : '' ?>>Ventas</option>
                                             <option value="Normatividad" <?= $filtro_departamento == 'Normatividad' ? 'selected' : '' ?>>Normatividad</option>
                                             <option value="PTAR" <?= $filtro_departamento == 'PTAR' ? 'selected' : '' ?>>PTAR</option>
+                                            <option value="almacen_residuos" <?= $filtro_departamento == 'almacen_residuos' ? 'selected' : '' ?>>Almacén de Residuos</option>
                                         </select>
                                     </div>
                                     <?php endif; ?>
@@ -988,11 +1077,49 @@ foreach ($documentos as $doc) {
                         <?php endif; ?>
                     </div>
                     <?php else: ?>
-                    <div class="sol-listado" id="solListado">
+                    <div class="sol-listado accordion" id="solListado">
+
+                        <?php $anio_idx = 0; $mes_idx = 0; foreach ($grupos_anio as $anio => $meses_del_anio): $anio_idx++; ?>
+                        <?php if ($anio !== ''):
+                            $n_anio = array_sum(array_map('count', $meses_del_anio));
+                        ?>
+                        <div class="accordion-item sol-anio">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button sol-anio__btn <?= $anio_idx > 1 ? 'collapsed' : '' ?>" type="button"
+                                        data-bs-toggle="collapse" data-bs-target="#anioCollapse<?= $anio_idx ?>"
+                                        aria-expanded="<?= $anio_idx === 1 ? 'true' : 'false' ?>">
+                                    <i class="bi bi-calendar-range"></i>
+                                    <?= htmlspecialchars($anio) ?>
+                                    <span class="sol-mes__n"><?= $n_anio ?> <?= $n_anio === 1 ? 'solicitud' : 'solicitudes' ?></span>
+                                </button>
+                            </h2>
+                            <div id="anioCollapse<?= $anio_idx ?>" class="accordion-collapse collapse <?= $anio_idx === 1 ? 'show' : '' ?>">
+                                <div class="accordion-body">
+                        <?php endif; ?>
+
+                        <?php $mes_en_anio = 0; foreach ($meses_del_anio as $mes_clave => $docs_mes): $mes_idx++; $mes_en_anio++; ?>
+                        <?php if ($mes_clave !== ''):
+                            [$mes_anio, $mes_num] = explode('-', $mes_clave);
+                            $mes_titulo = $meses_es[(int) $mes_num] . ' ' . $mes_anio;
+                            $n_mes = count($docs_mes);
+                        ?>
+                        <div class="accordion-item sol-mes">
+                            <h2 class="accordion-header">
+                                <button class="accordion-button sol-mes__btn <?= $mes_en_anio > 1 ? 'collapsed' : '' ?>" type="button"
+                                        data-bs-toggle="collapse" data-bs-target="#mesCollapse<?= $mes_idx ?>"
+                                        aria-expanded="<?= $mes_en_anio === 1 ? 'true' : 'false' ?>">
+                                    <i class="bi bi-calendar3"></i>
+                                    <?= htmlspecialchars($mes_titulo) ?>
+                                    <span class="sol-mes__n"><?= $n_mes ?> <?= $n_mes === 1 ? 'solicitud' : 'solicitudes' ?></span>
+                                </button>
+                            </h2>
+                            <div id="mesCollapse<?= $mes_idx ?>" class="accordion-collapse collapse <?= $mes_en_anio === 1 ? 'show' : '' ?>">
+                                <div class="accordion-body">
+                        <?php endif; ?>
 
                         <!-- Vista tarjetas -->
                         <div class="row g-3 sol-grid">
-                            <?php foreach ($documentos_ui as $doc):
+                            <?php foreach ($docs_mes as $doc):
                                 $desc = $doc['descripcion_servicio'] ?? ''; ?>
                             <div class="col-md-6 col-xl-4">
                                 <article class="sol-card sol-card--<?= $doc['_prioridad'] ?>">
@@ -1015,7 +1142,7 @@ foreach ($documentos as $doc) {
                                     </p>
 
                                     <div class="sol-card__foot">
-                                        <span><i class="bi bi-building"></i> <?= htmlspecialchars($doc['departamento_creador']) ?></span>
+                                        <span><i class="bi bi-building"></i> <?= htmlspecialchars(nombre_departamento_ssc($doc['departamento_creador'])) ?></span>
                                         <span><i class="bi bi-calendar3"></i> <?= date('d/m/Y', strtotime($doc['fecha_solicitud'])) ?></span>
                                         <?php if (!empty($doc['fecha_completado'])): ?>
                                         <span><i class="bi bi-check2-circle"></i> <?= date('d/m/Y', strtotime($doc['fecha_completado'])) ?></span>
@@ -1067,12 +1194,12 @@ foreach ($documentos as $doc) {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($documentos_ui as $doc): ?>
+                                        <?php foreach ($docs_mes as $doc): ?>
                                         <tr>
                                             <td><span class="sol-folio"><?= htmlspecialchars($doc['folio']) ?></span></td>
                                             <td class="fw-semibold"><?= htmlspecialchars($doc['nombre_cliente'] ?? 'Sin cliente') ?></td>
                                             <td><i class="bi <?= $doc['_servicio']['icono'] ?> me-1"></i><?= htmlspecialchars($doc['_servicio']['texto']) ?></td>
-                                            <td><?= htmlspecialchars($doc['departamento_creador']) ?></td>
+                                            <td><?= htmlspecialchars(nombre_departamento_ssc($doc['departamento_creador'])) ?></td>
                                             <td class="text-nowrap"><?= date('d/m/Y', strtotime($doc['fecha_solicitud'])) ?></td>
                                             <td>
                                                 <span class="sol-estado sol-estado--<?= $doc['_estado']['clase'] ?>"><?= htmlspecialchars($doc['_estado']['texto']) ?></span>
@@ -1091,6 +1218,20 @@ foreach ($documentos as $doc) {
                                 </table>
                             </div>
                         </div>
+
+                        <?php if ($mes_clave !== ''): ?>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                        <?php endforeach; // meses ?>
+
+                        <?php if ($anio !== ''): ?>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                        <?php endforeach; // años ?>
                     </div>
                     <?php endif; ?>
 

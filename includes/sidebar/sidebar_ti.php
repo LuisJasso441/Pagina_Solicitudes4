@@ -4,6 +4,16 @@
  * Componente reutilizable
  */
 
+// ---- PRUEBA: barra superior (solo para quien la active) ----
+// ?nav=superior la activa, ?nav=lateral regresa al sidebar
+if (isset($_GET['nav'])) {
+    $_SESSION['nav_superior'] = ($_GET['nav'] === 'superior');
+}
+if (!empty($_SESSION['nav_superior'])) {
+    include __DIR__ . '/navbar_ti.php';
+    return;
+}
+
 // Obtener página actual para marcar como activa
 $current_page = basename($_SERVER['PHP_SELF']);
 

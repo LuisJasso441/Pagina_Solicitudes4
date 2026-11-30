@@ -266,8 +266,10 @@ $pdf->SetXY(10, $yDatos);
 $pdf->SetFont('helvetica', 'B', 8);
 $pdf->Cell($anchoEtiqueta1, $alturaFila, 'Área o proceso solicitante:', 1, 0, 'L', true);
 $pdf->SetFont('helvetica', '', 9);
-// Capitalizar primera letra del departamento
-$departamento_formateado = ucfirst(strtolower($documento['departamento_creador'] ?? ''));
+// Capitalizar primera letra del departamento (Almacén de Residuos con su nombre completo)
+$departamento_formateado = strtolower(trim($documento['departamento_creador'] ?? '')) === 'almacen_residuos'
+    ? nombre_departamento_ssc($documento['departamento_creador'])
+    : ucfirst(strtolower($documento['departamento_creador'] ?? ''));
 $pdf->Cell($anchoValor1, $alturaFila, $departamento_formateado, 1, 0, 'L', true);
 
 // Celda vacía (columna derecha)

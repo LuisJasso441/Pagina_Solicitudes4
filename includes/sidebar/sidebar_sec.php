@@ -220,6 +220,18 @@ try {
                 </li>
             <?php endif; ?>
 
+            <?php if ($es_alm_sb): // Solicitudes de Servicio a Clientes (SSC) para Almacén ?>
+            <hr class="text-white-50 my-2">
+            <small class="text-white-50 px-3 fw-bold">SOLICITUDES DE SERVICIO</small>
+
+            <li class="nav-item">
+                <a class="nav-link <?php echo in_array($current_page, ['documentos_colaborativos.php', 'ver_documento.php']) ? 'active' : ''; ?>"
+                   href="<?php echo URL_BASE; ?>dashboard/colaborativo/documentos_colaborativos.php">
+                    <i class="bi bi-file-earmark-text"></i> Solicitudes de Servicio a Clientes
+                </a>
+            </li>
+            <?php endif; ?>
+
             <?php if ($es_alm_sb): // Vale traje Tyvek solo para Almacén ?>
             <hr class="text-white-50 my-2">
             <small class="text-white-50 px-3 fw-bold">VALE TRAJE TYVEK</small>

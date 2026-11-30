@@ -458,7 +458,7 @@ if ($documento['servicio_solicitado'] == 'otro' && $documento['servicio_otro_esp
                             <dl class="doc-meta">
                                 <div class="doc-meta__item">
                                     <dt>Creado por</dt>
-                                    <dd><?= htmlspecialchars($documento['departamento_creador']) ?></dd>
+                                    <dd><?= htmlspecialchars(nombre_departamento_ssc($documento['departamento_creador'])) ?></dd>
                                 </div>
                                 <div class="doc-meta__item">
                                     <dt>Fecha de creaci&oacute;n</dt>

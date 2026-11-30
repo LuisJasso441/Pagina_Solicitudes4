@@ -119,7 +119,7 @@
                                multiple
                                accept="image/*,.pdf,.doc,.docx,.txt">
                         <small class="text-muted">
-                            Opcional. Puedes adjuntar capturas de pantalla o archivos relacionados con el error. 
+                            Opcional. Puedes adjuntar capturas de pantalla o archivos relacionados. 
                             Formatos permitidos: Imágenes (JPG, PNG, GIF), PDF, DOC, DOCX, TXT. Máximo 5 archivos, 10MB cada uno.
                         </small>
                         

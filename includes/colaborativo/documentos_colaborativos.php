@@ -85,6 +85,24 @@ function generar_folio_documento() {
 }
 
 /**
+ * Nombre legible del departamento creador de una SSC.
+ * Los códigos con guion bajo (ej. almacen_residuos) se muestran con su nombre;
+ * el resto se devuelve tal cual para no alterar lo que ya se ve.
+ *
+ * @param string|null $codigo Valor de departamento_creador
+ * @return string
+ */
+if (!function_exists('nombre_departamento_ssc')) {
+    function nombre_departamento_ssc($codigo) {
+        $mapa = [
+            'almacen_residuos' => 'Almacén de Residuos',
+        ];
+        $clave = strtolower(trim((string) $codigo));
+        return $mapa[$clave] ?? (string) $codigo;
+    }
+}
+
+/**
  * Verificar permisos de edición por apartado
  * ⭐ ACTUALIZADO - Usa tabla permisos_ssc para validar acceso
  * 
@@ -129,7 +147,7 @@ function verificar_permisos_edicion($usuario_id, $departamento, $documento) {
     // 3. Tiene permiso de EDITOR en permisos_ssc
     if ($documento['estado'] != 'completado') {
         // Departamentos que pueden editar Apartado 1
-        $deptos_apartado1 = ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar'];
+        $deptos_apartado1 = ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar', 'almacen_residuos'];
         
         if (in_array($dept_usuario, $deptos_apartado1) && $dept_usuario == $dept_documento) {
             // Es del mismo departamento que creó el documento
@@ -170,10 +188,10 @@ function crear_documento_colaborativo($datos, $usuario_id, $departamento) {
         
         // Verificar que el usuario tenga permiso (Normatividad, Ventas o Dirección)
         $dept_lower = strtolower($departamento);
-        if (!in_array($dept_lower, ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar'])) {
+        if (!in_array($dept_lower, ['normatividad', 'ventas', 'direccion', 'dirección', 'ptar', 'almacen_residuos'])) {
             return [
                 'success' => false,
-                'message' => 'Solo Normatividad, Ventas, Dirección y PTAR pueden crear documentos colaborativos'
+                'message' => 'Solo Normatividad, Ventas, Dirección, PTAR y Almacén de Residuos pueden crear formatos SSC'
             ];
         }
         
