@@ -287,7 +287,7 @@ $tipos_movimiento_labels = [
             font-size: 0.78rem;
             margin-top: 2px;
         }
-        .sec-num-cell {
+        .sec-table .sec-num-cell {
             text-align: right;
             font-variant-numeric: tabular-nums;
         }

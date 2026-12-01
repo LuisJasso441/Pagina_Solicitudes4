@@ -209,7 +209,9 @@ function contar_movimientos($filtros = []) {
  *   'especificacion_id' => int (obligatorio)
  *   'tipo_movimiento'   => 'entrada'|'salida'|'ajuste'|'devolucion'|'inicial'
  *   'cantidad'          => int (para entrada/salida/devolucion/inicial: cantidad a operar;
- *                              para ajuste: cantidad FINAL, no delta)
+ *                              para ajuste: cantidad FINAL, no delta — salvo que se
+ *                              indique 'direccion_ajuste', en cuyo caso es el delta)
+ *   'direccion_ajuste'  => 'aumentar'|'disminuir'|null (opcional, solo para ajuste)
  *   'motivo'            => string (opcional)
  *   'usuario_id'        => int (obligatorio)
  *   'referencia_tipo'   => string|null (opcional, para vincular a SEC/devolución)
@@ -225,6 +227,7 @@ function registrar_movimiento($params) {
     $usuario_id = (int) ($params['usuario_id'] ?? 0);
     $ref_tipo   = $params['referencia_tipo'] ?? null;
     $ref_id     = isset($params['referencia_id']) ? (int) $params['referencia_id'] : null;
+    $direccion  = $params['direccion_ajuste'] ?? null;
 
     if ($espec_id <= 0) {
         return ['ok' => false, 'msg' => 'Especificación inválida.'];
@@ -237,6 +240,14 @@ function registrar_movimiento($params) {
     }
     if (in_array($tipo, ['entrada','salida','devolucion','inicial'], true) && $cantidad <= 0) {
         return ['ok' => false, 'msg' => 'La cantidad debe ser mayor a 0.'];
+    }
+    if ($direccion !== null) {
+        if ($tipo !== 'ajuste' || !in_array($direccion, ['aumentar', 'disminuir'], true)) {
+            return ['ok' => false, 'msg' => 'Dirección de ajuste inválida.'];
+        }
+        if ($cantidad <= 0) {
+            return ['ok' => false, 'msg' => 'La cantidad a ajustar debe ser mayor a 0.'];
+        }
     }
     if ($usuario_id <= 0) {
         return ['ok' => false, 'msg' => 'Usuario no identificado.'];
@@ -288,7 +299,17 @@ function registrar_movimiento($params) {
                 break;
 
             case 'ajuste':
-                $stock_nuevo         = $cantidad;
+                if ($direccion === 'aumentar') {
+                    $stock_nuevo = $stock_anterior + $cantidad;
+                } elseif ($direccion === 'disminuir') {
+                    if ($cantidad > $stock_anterior) {
+                        if ($iniciada_aqui) $pdo->rollBack();
+                        return ['ok' => false, 'msg' => "No se puede disminuir {$cantidad}: el stock actual es {$stock_anterior}."];
+                    }
+                    $stock_nuevo = $stock_anterior - $cantidad;
+                } else {
+                    $stock_nuevo = $cantidad; // modo legacy: cantidad final
+                }
                 $cantidad_movimiento = abs($stock_nuevo - $stock_anterior);
                 if ($cantidad_movimiento === 0) {
                     if ($iniciada_aqui) $pdo->rollBack();

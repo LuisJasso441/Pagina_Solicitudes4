@@ -35,10 +35,19 @@ $espec_id = (int) ($_POST['especificacion_id'] ?? 0);
 $tipo     = $_POST['tipo_movimiento'] ?? '';
 $cantidad = (int) ($_POST['cantidad'] ?? -1);
 $motivo   = $_POST['motivo'] ?? '';
+$direccion = $_POST['direccion_ajuste'] ?? '';
 
 // Solo permitimos tipos manuales desde este handler
 if (!in_array($tipo, ['entrada','salida','ajuste'], true)) {
     $_SESSION['flash_msg']  = 'Tipo de movimiento no permitido desde esta acción.';
+    $_SESSION['flash_tipo'] = 'danger';
+    header('Location: ' . URL_BASE . 'dashboard/salidas_envases/inventario/inventario.php');
+   exit;
+}
+
+// El ajuste manual siempre es por delta: aumentar o disminuir N envases
+if ($tipo === 'ajuste' && !in_array($direccion, ['aumentar', 'disminuir'], true)) {
+    $_SESSION['flash_msg']  = 'Selecciona si el ajuste es para aumentar o disminuir el stock.';
     $_SESSION['flash_tipo'] = 'danger';
     header('Location: ' . URL_BASE . 'dashboard/salidas_envases/inventario/inventario.php');
     exit;
@@ -48,6 +57,7 @@ $resultado = registrar_movimiento([
     'especificacion_id' => $espec_id,
     'tipo_movimiento'   => $tipo,
     'cantidad'          => $cantidad,
+    'direccion_ajuste'  => $tipo === 'ajuste' ? $direccion : null,
     'motivo'            => $motivo,
     'usuario_id'        => (int) $_SESSION['usuario_id'],
 ]);

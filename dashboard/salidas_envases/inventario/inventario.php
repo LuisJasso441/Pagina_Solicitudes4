@@ -451,6 +451,8 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
         .sec-radio-tile:hover { border-color: var(--sec-verde); }
         .sec-radio-tile.selected--verde  { background: var(--sec-verde-soft); color: var(--sec-verde); border-color: var(--sec-verde); }
         .sec-radio-tile.selected--ambar  { background: var(--sec-ambar-soft); color: var(--sec-ambar); border-color: var(--sec-ambar); }
+        .sec-radio-tile.selected--rojo   { background: var(--sec-rojo-soft);  color: var(--sec-rojo);  border-color: var(--sec-rojo); }
+        .sec-radio-tile[data-dir="disminuir"]:hover { border-color: var(--sec-rojo); }
 
         /* Responsive */
         @media (max-width: 992px) {
@@ -715,6 +717,23 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
                             </select>
                         </div>
 
+                        <!-- Solo para Ajuste: dirección del ajuste -->
+                        <div class="mb-3" id="bloqueDireccion" style="display:none;">
+                            <label class="sec-form-label">Tipo de ajuste *</label>
+                            <div class="sec-radio-group">
+                                <label class="sec-radio-tile" data-dir="aumentar">
+                                    <input type="radio" name="direccion_ajuste" value="aumentar">
+                                    <i class="bi bi-plus-circle"></i>
+                                    Ajuste a aumentar
+                                </label>
+                                <label class="sec-radio-tile" data-dir="disminuir">
+                                    <input type="radio" name="direccion_ajuste" value="disminuir">
+                                    <i class="bi bi-dash-circle"></i>
+                                    Ajuste a disminuir
+                                </label>
+                            </div>
+                        </div>
+
                         <div class="mb-3">
                             <label class="sec-form-label" id="labelCantidad">Cantidad a agregar *</label>
                             <input type="number" class="sec-input" name="cantidad" id="inputCantidad" min="0" step="1" required>
@@ -794,12 +813,26 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
         const prevCambio   = document.getElementById('previewCambio');
         const prevResult   = document.getElementById('previewResultante');
         const btnGuardar   = document.getElementById('btnGuardar');
-        const radioTiles   = document.querySelectorAll('.sec-radio-tile');
+        const radioTiles   = document.querySelectorAll('.sec-radio-tile[data-tipo]');
+        const dirTiles     = document.querySelectorAll('.sec-radio-tile[data-dir]');
+        const bloqueDir    = document.getElementById('bloqueDireccion');
 
         const tileColorMap = { entrada: 'verde', ajuste: 'ambar' };
+        const dirColorMap  = { aumentar: 'verde', disminuir: 'rojo' };
 
         function getTipoSeleccionado() {
             return document.querySelector('input[name="tipo_movimiento"]:checked').value;
+        }
+        function getDireccion() {
+            const r = document.querySelector('input[name="direccion_ajuste"]:checked');
+            return r ? r.value : null;
+        }
+        function marcarDireccionSeleccionada() {
+            const dir = getDireccion();
+            dirTiles.forEach(t => {
+                t.classList.remove('selected--verde', 'selected--rojo');
+                if (t.dataset.dir === dir) t.classList.add('selected--' + dirColorMap[dir]);
+            });
         }
         function getStockActual() {
             const opt = selectEspec.options[selectEspec.selectedIndex];
@@ -823,12 +856,22 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
                     cantAyuda.textContent = 'Ingresa un número entero mayor a 0.';
                     tipoAyuda.innerHTML = '<strong>Entrada:</strong> agrega envases al stock actual.';
                     break;
-                case 'ajuste':
-                    labelCant.textContent = 'Nuevo stock (cantidad final) *';
-                    cantAyuda.textContent = 'Ingresa la cantidad final que quedará en inventario (puede ser 0).';
+                case 'ajuste': {
+                    const dir = getDireccion();
+                    labelCant.textContent = dir === 'disminuir' ? 'Cantidad a disminuir *'
+                                          : dir === 'aumentar'  ? 'Cantidad a aumentar *'
+                                          : 'Cantidad a ajustar *';
+                    cantAyuda.textContent = dir
+                        ? 'Ingresa cuántos envases ' + (dir === 'aumentar' ? 'se suman al' : 'se restan del') + ' stock actual.'
+                        : 'Primero elige si el ajuste aumenta o disminuye el stock.';
                     tipoAyuda.innerHTML = '<strong>Ajuste:</strong> corrige el stock actual (típicamente tras un conteo físico).';
                     break;
+                }
             }
+            const esAjuste = tipo === 'ajuste';
+            bloqueDir.style.display = esAjuste ? '' : 'none';
+            dirTiles.forEach(t => { t.querySelector('input').required = esAjuste; });
+            inputCant.min = 1;
         }
         function actualizarPreview() {
             const stock = getStockActual();
@@ -844,9 +887,15 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
                 case 'entrada':
                     if (cant <= 0) { valido = false; errorMsg = 'Debe ser > 0'; }
                     resultante = stock + cant; cambio = cant; break;
-                case 'ajuste':
-                    if (cant < 0) { valido = false; errorMsg = 'No negativo'; }
-                    resultante = cant; cambio = cant - stock; break;
+                case 'ajuste': {
+                    const dir = getDireccion();
+                    if (!dir) { valido = false; errorMsg = 'Elige aumentar o disminuir'; break; }
+                    if (cant <= 0) { valido = false; errorMsg = 'Debe ser > 0'; }
+                    cambio = dir === 'aumentar' ? cant : -cant;
+                    resultante = stock + cambio;
+                    if (valido && resultante < 0) { valido = false; errorMsg = 'Stock insuficiente'; }
+                    break;
+                }
             }
             preview.style.display = '';
             prevActual.textContent = stock.toLocaleString();
@@ -859,6 +908,12 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
 
         radioTiles.forEach(t => {
             t.addEventListener('click', () => { marcarTileSeleccionada(); actualizarLabels(); actualizarPreview(); });
+        });
+        dirTiles.forEach(t => {
+            t.addEventListener('click', () => {
+                t.querySelector('input').checked = true;
+                marcarDireccionSeleccionada(); actualizarLabels(); actualizarPreview();
+            });
         });
         selectEspec.addEventListener('change', actualizarPreview);
         inputCant.addEventListener('input', actualizarPreview);
@@ -878,6 +933,7 @@ $specs_sin_registro  = count(array_filter($inventario, static fn($i) => (int) $i
             document.getElementById('formMovimiento').reset();
             document.querySelector('input[name="tipo_movimiento"][value="entrada"]').checked = true;
             marcarTileSeleccionada();
+            marcarDireccionSeleccionada();
             actualizarLabels();
             preview.style.display = 'none';
             btnGuardar.disabled = false;
