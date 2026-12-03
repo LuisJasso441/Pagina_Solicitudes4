@@ -11,6 +11,7 @@ session_start();
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../includes/functions.php';
+require_once __DIR__ . '/../../../includes/sistemas/cartas_responsivas/cartas_responsivas_funciones.php';
 
 if (!isset($_SESSION['usuario_id'])) {
     header('Location: ' . URL_BASE . 'auth/InicioSesion.php');
@@ -89,6 +90,18 @@ foreach ($equipos_todos as $eq) {
     if (!isset($equipos_por_usuario[$uid])) $equipos_por_usuario[$uid] = [];
     $equipos_por_usuario[$uid][] = $eq;
 }
+
+// Cartas responsivas vigentes por equipo (solo laptops, celulares y cómputo)
+$tipos_carta = cr_tipos_permitidos();
+$cartas_vigentes = [];
+try {
+    $filas = $pdo->query("SELECT id, folio, equipo_id, usuario_id, archivo_firmado
+                          FROM cartas_responsivas WHERE estado = 'vigente'")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($filas as $f) $cartas_vigentes[(int) $f['equipo_id']] = $f;
+} catch (PDOException $e) {
+    error_log('Equipos por usuario - cartas_responsivas: ' . $e->getMessage());
+}
+$volver_carta = 'dashboard/sistemas/ti_sistemas/equipos_por_usuario.php';
 
 // Equipos sin asignar (sin ninguno de los dos usuarios)
 $stmt_sin = $pdo->query("SELECT COUNT(*) FROM inventario_equipos
@@ -314,6 +327,21 @@ $page_title = "Equipos por Usuario";
                                     <?php if ($eq['personal_asignado']): ?> &bull; <span style="color: #2563eb;">Padre: <?php echo htmlspecialchars($eq['personal_asignado']); ?></span><?php endif; ?>
                                 </div>
                             </div>
+                            <?php if (in_array($eq['tipo_equipo'], $tipos_carta, true)):
+                                $cv = $cartas_vigentes[(int) $eq['id']] ?? null; ?>
+                                <?php if ($cv && (int) $cv['usuario_id'] === (int) $uid): ?>
+                                    <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/ver_carta.php?id=<?php echo (int) $cv['id']; ?>&volver=<?php echo urlencode($volver_carta); ?>"
+                                       class="btn btn-sm <?php echo $cv['archivo_firmado'] ? 'btn-outline-success' : 'btn-outline-warning'; ?> text-nowrap"
+                                       title="<?php echo $cv['archivo_firmado'] ? 'Carta vigente con escaneo firmado' : 'Carta vigente sin escaneo firmado'; ?>">
+                                        <i class="bi bi-file-earmark-text me-1"></i><?php echo htmlspecialchars($cv['folio']); ?>
+                                    </a>
+                                <?php else: ?>
+                                    <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/nueva_carta.php?equipo_id=<?php echo (int) $eq['id']; ?>&usuario_id=<?php echo (int) $uid; ?>&volver=<?php echo urlencode($volver_carta); ?>"
+                                       class="btn btn-sm btn-outline-primary text-nowrap" title="Generar carta responsiva">
+                                        <i class="bi bi-file-earmark-plus me-1"></i>Carta
+                                    </a>
+                                <?php endif; ?>
+                            <?php endif; ?>
                             <span class="equipo-estado <?php echo $estado_class; ?>">
                                 <?php echo ucfirst(str_replace('_', ' ', $eq['estado'])); ?>
                             </span>

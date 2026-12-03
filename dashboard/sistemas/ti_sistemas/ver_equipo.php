@@ -11,6 +11,8 @@ session_start();
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../includes/functions.php';
+require_once __DIR__ . '/../../../includes/sistemas/cartas_responsivas/cartas_responsivas_funciones.php';
+require_once __DIR__ . '/../../../includes/sistemas/fotos_equipo_funciones.php';
 
 if (!isset($_SESSION['usuario_id'])) {
     header('Location: ' . URL_BASE . 'auth/InicioSesion.php');
@@ -90,6 +92,22 @@ try {
 } catch (PDOException $e) {
     // Tabla no existe aún, ignorar
 }
+
+// Cartas responsivas del equipo (historial de resguardatarios)
+$lleva_carta = in_array($equipo['tipo_equipo'], cr_tipos_permitidos(), true);
+$cartas = [];
+if ($lleva_carta) {
+    try {
+        $stmt_cr = $pdo->prepare("SELECT id, folio, usuario_id, resguardatario_nombre, area, fecha_recepcion,
+                                         fecha_cierre, estado, motivo_cierre, archivo_firmado
+                                  FROM cartas_responsivas WHERE equipo_id = ? ORDER BY id DESC");
+        $stmt_cr->execute([$equipo_id]);
+        $cartas = $stmt_cr->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        error_log('Ver equipo - cartas_responsivas: ' . $e->getMessage());
+    }
+}
+$volver_carta = 'dashboard/sistemas/ti_sistemas/ver_equipo.php?id=' . $equipo_id;
 
 $tipos_config = [
     'all_in_one'   => ['nombre' => 'All In One',    'icono' => 'bi-display',      'color' => 'primary'],
@@ -178,7 +196,7 @@ $current_page = basename(__FILE__);
                     </div>
                 </div>
 
-                <?php if (function_exists('mostrar_alerta')) mostrar_alerta(); ?>
+                <?php if (function_exists('mostrar_alerta')) echo mostrar_alerta(); ?>
 
                 <div class="row g-4">
                     <!-- Columna principal -->
@@ -210,6 +228,30 @@ $current_page = basename(__FILE__);
                                         <div class="detail-label">N&uacute;mero de Serie</div>
                                         <div class="detail-value"><code><?php echo htmlspecialchars($equipo['numero_serie'] ?: '—'); ?></code></div>
                                     </div>
+                                    <?php if ($equipo['tipo_equipo'] === 'celular'): ?>
+                                    <div class="col-md-4">
+                                        <div class="detail-label">IMEI</div>
+                                        <div class="detail-value"><code><?php echo htmlspecialchars($equipo['celular_imei'] ?? '' ?: '—'); ?></code></div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="detail-label"># Celular</div>
+                                        <div class="detail-value"><?php echo htmlspecialchars($equipo['celular_numero'] ?? '' ?: '—'); ?></div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="detail-label">Contrase&ntilde;a</div>
+                                        <div class="detail-value">
+                                            <?php if (!empty($equipo['celular_contrasena'])): ?>
+                                                <code id="celPass" data-valor="<?php echo htmlspecialchars($equipo['celular_contrasena']); ?>" data-visible="0">••••••••</code>
+                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1" title="Mostrar / ocultar"
+                                                        onclick="const s=document.getElementById('celPass');const v=s.dataset.visible==='1';s.textContent=v?'••••••••':s.dataset.valor;s.dataset.visible=v?'0':'1';this.firstElementChild.className=v?'bi bi-eye':'bi bi-eye-slash';">
+                                                    <i class="bi bi-eye"></i>
+                                                </button>
+                                            <?php else: ?>
+                                                —
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <?php endif; ?>
                                     <div class="col-md-4">
                                         <div class="detail-label">Departamento</div>
                                         <div class="detail-value"><?php echo htmlspecialchars($equipo['departamento_nombre'] ?? '—'); ?></div>
@@ -339,6 +381,49 @@ $current_page = basename(__FILE__);
                         </div>
                         <?php endif; ?>
                         
+                        <!-- Cartas responsivas (historial de resguardatarios) -->
+                        <?php if ($lleva_carta): $estados_cr = cr_estados(); ?>
+                        <div class="card mb-4">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-center section-title">
+                                    <span><i class="bi bi-file-earmark-text me-2"></i>Cartas Responsivas (<?php echo count($cartas); ?>)</span>
+                                    <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/nueva_carta.php?equipo_id=<?php echo $equipo_id; ?>&volver=<?php echo urlencode($volver_carta); ?>"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-plus-circle me-1"></i>Nueva carta
+                                    </a>
+                                </div>
+                                <?php if (empty($cartas)): ?>
+                                    <p class="text-muted text-center mb-0 py-2"><small>Este equipo no tiene cartas responsivas.</small></p>
+                                <?php else: ?>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr><th>Folio</th><th>Resguardatario</th><th>Periodo</th><th>Estado</th><th class="text-center">Firmada</th><th></th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($cartas as $cr): $ecr = $estados_cr[$cr['estado']]; ?>
+                                            <tr class="<?php echo $cr['estado'] === 'cancelada' ? 'text-muted' : ''; ?>">
+                                                <td><a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/ver_carta.php?id=<?php echo (int) $cr['id']; ?>&volver=<?php echo urlencode($volver_carta); ?>" style="font-family:monospace;font-weight:600;"><?php echo htmlspecialchars($cr['folio']); ?></a></td>
+                                                <td><small><?php echo htmlspecialchars($cr['resguardatario_nombre']); ?><?php if ($cr['area']): ?><span class="text-muted"> &bull; <?php echo htmlspecialchars($cr['area']); ?></span><?php endif; ?></small></td>
+                                                <td><small><?php echo cr_fecha_dmy($cr['fecha_recepcion']); ?> &ndash; <?php echo $cr['estado'] === 'vigente' ? '<strong>Actual</strong>' : cr_fecha_dmy($cr['fecha_cierre']); ?></small></td>
+                                                <td><span class="badge <?php echo $ecr['badge']; ?>" style="font-size:0.7rem;" title="<?php echo htmlspecialchars($cr['motivo_cierre'] ?? ''); ?>"><?php echo $ecr['texto']; ?></span></td>
+                                                <td class="text-center"><?php echo $cr['archivo_firmado'] ? '<i class="bi bi-check-circle-fill text-success"></i>' : '<i class="bi bi-dash-circle text-muted"></i>'; ?></td>
+                                                <td class="text-end text-nowrap">
+                                                    <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/descargar_carta.php?id=<?php echo (int) $cr['id']; ?>" class="btn btn-sm btn-outline-primary py-0" title="Descargar Word"><i class="bi bi-file-earmark-word"></i></a>
+                                                    <?php if ($cr['archivo_firmado']): ?>
+                                                        <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/descargar_carta.php?id=<?php echo (int) $cr['id']; ?>&tipo=firmada" class="btn btn-sm btn-outline-success py-0" title="Descargar firmada"><i class="bi bi-pen"></i></a>
+                                                    <?php endif; ?>
+                                                </td>
+                                            </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+
                         <!-- Historial de mantenimientos -->
                         <?php if (!empty($mantenimientos)): ?>
                         <div class="card">
@@ -377,7 +462,30 @@ $current_page = basename(__FILE__);
                                 <p class="text-muted mb-0"><?php echo $tc['nombre']; ?></p>
                             </div>
                         </div>
-                        
+
+                        <?php if (fe_tipo_con_fotos($equipo['tipo_equipo'])): ?>
+                        <div class="card mb-3">
+                            <div class="card-body">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-camera me-1"></i>Fotograf&iacute;as</h6>
+                                <div class="row g-2">
+                                    <?php foreach (fe_lados() as $lado_f => $texto_f): $ruta_f = $equipo['foto_' . $lado_f] ?? ''; ?>
+                                        <div class="col-6 text-center">
+                                            <?php if (fe_foto_existe($ruta_f)): $url_f = fe_url_foto($equipo_id, $lado_f, $ruta_f); ?>
+                                                <a href="<?php echo htmlspecialchars($url_f); ?>" target="_blank">
+                                                    <img src="<?php echo htmlspecialchars($url_f); ?>" alt="<?php echo $texto_f; ?>"
+                                                         style="width:100%;height:120px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;">
+                                                </a>
+                                            <?php else: ?>
+                                                <div class="d-flex align-items-center justify-content-center text-muted"
+                                                     style="height:120px;border:1px dashed #cbd5e1;border-radius:8px;"><i class="bi bi-image fs-3"></i></div>
+                                            <?php endif; ?>
+                                            <small class="text-muted"><?php echo $texto_f; ?></small>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
                         <div class="card mb-3">
                             <div class="card-body">
                                 <h6 class="fw-bold mb-3">Acciones R&aacute;pidas</h6>
@@ -389,6 +497,12 @@ $current_page = basename(__FILE__);
                                    class="btn btn-outline-warning w-100 mb-2 btn-sm">
                                     <i class="bi bi-tools me-1"></i>Solicitar Mantenimiento
                                 </a>
+                                <?php if ($lleva_carta): ?>
+                                <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/nueva_carta.php?equipo_id=<?php echo $equipo_id; ?>&volver=<?php echo urlencode($volver_carta); ?>"
+                                   class="btn btn-outline-success w-100 mb-2 btn-sm">
+                                    <i class="bi bi-file-earmark-text me-1"></i>Nueva Carta Responsiva
+                                </a>
+                                <?php endif; ?>
                             </div>
                         </div>
                         

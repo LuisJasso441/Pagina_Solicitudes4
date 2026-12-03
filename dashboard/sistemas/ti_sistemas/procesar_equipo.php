@@ -10,6 +10,7 @@ session_start();
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../includes/functions.php';
+require_once __DIR__ . '/../../../includes/sistemas/fotos_equipo_funciones.php';
 
 if (!isset($_SESSION['usuario_id'])) {
     header('Location: ' . URL_BASE . 'auth/InicioSesion.php');
@@ -62,7 +63,7 @@ function validarDatosEquipo($pdo, $datos, $equipo_id = 0) {
         $errores[] = 'Debe seleccionar un tipo de equipo v&aacute;lido.';
     }
     
-    // C�digo Interno: OBLIGATORIO y �nico
+    // Código Interno: OBLIGATORIO y único
     if (empty($datos['codigo_interno'])) {
         $errores[] = 'El c&oacute;digo interno es obligatorio.';
     } else {
@@ -73,7 +74,7 @@ function validarDatosEquipo($pdo, $datos, $equipo_id = 0) {
         }
     }
     
-    // Hostname: OPCIONAL, pero si se captura debe ser v�lido y �nico
+    // Hostname: OPCIONAL, pero si se captura debe ser válido y único
     if (!empty($datos['hostname'])) {
         if (!preg_match('/^[A-Z0-9\-_]+$/i', $datos['hostname'])) {
             $errores[] = 'El hostname solo puede contener letras, n&uacute;meros, guiones y guiones bajos.';
@@ -106,6 +107,22 @@ function validarDatosEquipo($pdo, $datos, $equipo_id = 0) {
         $errores[] = 'Para asignar un segundo usuario primero debe asignar el usuario principal.';
     }
 
+    // Celular: formato y longitudes (STRICT_TRANS_TABLES en producción)
+    if ($datos['tipo_equipo'] === 'celular') {
+        if ($datos['celular_imei'] !== '' && !preg_match('/^[0-9\s\/\-]+$/', $datos['celular_imei'])) {
+            $errores[] = 'El IMEI solo puede contener n&uacute;meros (para doble SIM sep&aacute;ralos con /).';
+        }
+        if (mb_strlen($datos['celular_imei']) > 50) {
+            $errores[] = 'El IMEI no puede exceder 50 caracteres.';
+        }
+        if (mb_strlen($datos['celular_numero']) > 20) {
+            $errores[] = 'El n&uacute;mero de celular no puede exceder 20 caracteres.';
+        }
+        if (mb_strlen($datos['celular_contrasena']) > 100) {
+            $errores[] = 'La contrase&ntilde;a del celular no puede exceder 100 caracteres.';
+        }
+    }
+
     return $errores;
 }
 
@@ -113,7 +130,7 @@ function validarDatosEquipo($pdo, $datos, $equipo_id = 0) {
  * Extraer y sanitizar datos del POST
  */
 function extraerDatosPost() {
-    return [
+    $datos = [
         'tipo_equipo'       => trim($_POST['tipo_equipo'] ?? ''),
         'hostname'          => strtoupper(trim($_POST['hostname'] ?? '')),
         'codigo_interno'    => strtoupper(trim($_POST['codigo_interno'] ?? '')),
@@ -129,7 +146,20 @@ function extraerDatosPost() {
         'fecha_adquisicion' => !empty($_POST['fecha_adquisicion']) ? $_POST['fecha_adquisicion'] : null,
         'estado'            => $_POST['estado'] ?? 'activo',
         'notas'             => trim($_POST['notas'] ?? ''),
+        // Datos exclusivos de Celular (usados por la Carta Responsiva)
+        'celular_imei'       => trim($_POST['celular_imei'] ?? ''),
+        'celular_numero'     => trim($_POST['celular_numero'] ?? ''),
+        'celular_contrasena' => trim($_POST['celular_contrasena'] ?? ''),
     ];
+
+    // Si el equipo no es Celular, no se guardan datos de celular
+    if ($datos['tipo_equipo'] !== 'celular') {
+        $datos['celular_imei']       = '';
+        $datos['celular_numero']     = '';
+        $datos['celular_contrasena'] = '';
+    }
+
+    return $datos;
 }
 
 /**
@@ -137,7 +167,7 @@ function extraerDatosPost() {
  */
 function crearEquipo($pdo) {
     $datos = extraerDatosPost();
-    $errores = validarDatosEquipo($pdo, $datos);
+    $errores = array_merge(validarDatosEquipo($pdo, $datos), fe_validar_fotos_post());
     $agregar_otro = isset($_POST['agregar_otro']);
     
     if (!empty($errores)) {
@@ -147,15 +177,16 @@ function crearEquipo($pdo) {
         exit;
     }
     
-    // El hostname es opcional: se guarda NULL si viene vac�o (respeta el �ndice UNIQUE)
+    // El hostname es opcional: se guarda NULL si viene vacío (respeta el índice UNIQUE)
     $hostname_val = !empty($datos['hostname']) ? $datos['hostname'] : null;
     
     try {
         $sql = "INSERT INTO inventario_equipos 
                 (tipo_equipo, hostname, codigo_interno, numero_serie, marca, modelo, 
                  ubicacion, departamento_id, usuario_asignado_id, usuario_asignado_2_id, personal_asignado,
-                 correo_asignado, estado, fecha_adquisicion, notas, registrado_por) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                 correo_asignado, estado, fecha_adquisicion, notas,
+                 celular_imei, celular_numero, celular_contrasena, registrado_por) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
@@ -174,14 +205,22 @@ function crearEquipo($pdo) {
             $datos['estado'],
             $datos['fecha_adquisicion'],
             $datos['notas'] ?: null,
+            $datos['celular_imei'] ?: null,
+            $datos['celular_numero'] ?: null,
+            $datos['celular_contrasena'] ?: null,
             $_SESSION['usuario_id']
         ]);
         
         $equipo_id = $pdo->lastInsertId();
         $nombre_mostrar = $hostname_val ?: $datos['codigo_interno'];
+
+        // Fotos del equipo (Imagenes_Equipos/<Código Interno>/)
+        $avisos_fotos = fe_procesar_fotos($pdo, $equipo_id);
+        if ($avisos_fotos) error_log('Fotos equipo ' . $equipo_id . ': ' . implode(' | ', $avisos_fotos));
         crearNotificacionEquipo($pdo, $equipo_id, $nombre_mostrar, $datos['tipo_equipo'], 'nuevo');
         
-        establecer_alerta('success', "Equipo {$nombre_mostrar} registrado exitosamente.");
+        establecer_alerta($avisos_fotos ? 'warning' : 'success', "Equipo {$nombre_mostrar} registrado exitosamente."
+            . ($avisos_fotos ? ' ' . implode(' ', $avisos_fotos) : ''));
         
         if ($agregar_otro) {
             header('Location: ' . URL_BASE . 'dashboard/sistemas/ti_sistemas/crear_equipo.php');
@@ -204,7 +243,7 @@ function crearEquipo($pdo) {
  */
 function editarEquipo($pdo) {
     $equipo_id = intval($_POST['equipo_id'] ?? 0);
-    // Navegaci�n: a qu� vista regresar al terminar (la env�a editar_equipo.php)
+    // Navegación: a qué vista regresar al terminar (la envía editar_equipo.php)
     $volver_id = intval($_POST['volver_id'] ?? 0);
     $desde_id  = intval($_POST['desde_id'] ?? 0);
     $params_regreso = ($volver_id ? '&volver=' . $volver_id : '') . ($desde_id ? '&desde=' . $desde_id : '');
@@ -215,7 +254,7 @@ function editarEquipo($pdo) {
     }
     
     $datos = extraerDatosPost();
-    $errores = validarDatosEquipo($pdo, $datos, $equipo_id);
+    $errores = array_merge(validarDatosEquipo($pdo, $datos, $equipo_id), fe_validar_fotos_post());
     
     if (!empty($errores)) {
         $_SESSION['form_errors'] = $errores;
@@ -224,7 +263,7 @@ function editarEquipo($pdo) {
         exit;
     }
     
-    // El hostname es opcional: se guarda NULL si viene vac�o (respeta el �ndice UNIQUE)
+    // El hostname es opcional: se guarda NULL si viene vacío (respeta el índice UNIQUE)
     $hostname_val = !empty($datos['hostname']) ? $datos['hostname'] : null;
     
     try {
@@ -232,7 +271,8 @@ function editarEquipo($pdo) {
                 tipo_equipo = ?, hostname = ?, codigo_interno = ?, numero_serie = ?, 
                 marca = ?, modelo = ?, ubicacion = ?, departamento_id = ?, 
                 usuario_asignado_id = ?, usuario_asignado_2_id = ?, correo_asignado = ?,
-                fecha_adquisicion = ?, estado = ?, notas = ?
+                fecha_adquisicion = ?, estado = ?, notas = ?,
+                celular_imei = ?, celular_numero = ?, celular_contrasena = ?
                 WHERE id = ?";
         
         $stmt = $pdo->prepare($sql);
@@ -251,11 +291,17 @@ function editarEquipo($pdo) {
             $datos['fecha_adquisicion'],
             $datos['estado'],
             $datos['notas'] ?: null,
+            $datos['celular_imei'] ?: null,
+            $datos['celular_numero'] ?: null,
+            $datos['celular_contrasena'] ?: null,
             $equipo_id
         ]);
         
-        establecer_alerta('success', "Equipo " . ($hostname_val ?: $datos['codigo_interno']) . " actualizado exitosamente.");
-        // Regresar a la vista desde donde se abri� la edici�n; si no hay, al inventario
+        // Fotos del equipo (si cambió el Código Interno, la carpeta se renombra)
+        $avisos_fotos = fe_procesar_fotos($pdo, $equipo_id);
+        establecer_alerta($avisos_fotos ? 'warning' : 'success', "Equipo " . ($hostname_val ?: $datos['codigo_interno']) . " actualizado exitosamente."
+            . ($avisos_fotos ? ' ' . implode(' ', $avisos_fotos) : ''));
+        // Regresar a la vista desde donde se abrió la edición; si no hay, al inventario
         if ($volver_id) {
             header('Location: ' . URL_BASE . 'dashboard/sistemas/ti_sistemas/ver_equipo.php?id=' . $volver_id
                 . ($desde_id ? '&desde=' . $desde_id : ''));
@@ -297,6 +343,9 @@ function eliminarEquipo($pdo) {
         
         $stmt = $pdo->prepare("DELETE FROM inventario_equipos WHERE id = ?");
         $stmt->execute([$equipo_id]);
+
+        // Fotos del equipo: se borra su carpeta (solo si el DELETE no falló)
+        if ($equipo['codigo_interno']) fe_eliminar_carpeta($equipo['codigo_interno']);
         
         $nombre_equipo = $equipo['hostname'] ?: $equipo['codigo_interno'];
         establecer_alerta('success', "Equipo {$nombre_equipo} eliminado exitosamente.");

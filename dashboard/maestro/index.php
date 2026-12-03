@@ -13,6 +13,7 @@ session_start();
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../includes/functions.php';
+require_once __DIR__ . '/../../includes/sistemas/cartas_responsivas/cartas_responsivas_funciones.php';
 
 // ------- Verificar sesion -------
 if (!isset($_SESSION['usuario_id'])) {
@@ -31,6 +32,16 @@ if (!$es_sistemas) {
 }
 
 $pdo = conectarDB();
+
+// ------- Cartas Responsivas: contadores -------
+$cr_conteos = ['vigentes' => 0, 'sin_firma' => 0];
+try {
+    $cr_conteos = $pdo->query("SELECT SUM(estado = 'vigente') AS vigentes,
+                                      SUM(estado = 'vigente' AND archivo_firmado IS NULL) AS sin_firma
+                               FROM cartas_responsivas")->fetch(PDO::FETCH_ASSOC) ?: $cr_conteos;
+} catch (PDOException $e) {
+    error_log('Maestro - cartas_responsivas: ' . $e->getMessage());
+}
 
 // ------- Datos de contexto para los formularios -------
 $anio_actual = (int) date('Y');
@@ -235,6 +246,60 @@ $current_page = basename(__FILE__);
             </div>
 
             <?php if (function_exists('mostrar_alerta')) echo mostrar_alerta(); ?>
+
+            <!-- =========================================================
+                 SECCION: CARTAS RESPONSIVAS (Resguardo de Bienes y Equipos de TI)
+                 ========================================================= -->
+            <div class="maestro-seccion">
+                <div class="maestro-seccion-titulo">
+                    <i class="bi bi-file-earmark-text"></i>
+                    Cartas Responsivas
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-6 col-lg-4">
+                        <div class="descarga-card">
+                            <div class="descarga-card-icon verde">
+                                <i class="bi bi-file-earmark-plus"></i>
+                            </div>
+                            <div class="descarga-card-title">Nueva Carta Responsiva</div>
+                            <div class="descarga-card-desc">
+                                Resguardo de Bienes y Equipos de TI para laptops, celulares y equipos de c&oacute;mputo.
+                                Los datos del equipo y del usuario asignado se llenan solos.
+                            </div>
+                            <div class="descarga-card-meta">
+                                <span class="badge bg-light text-dark border"><i class="bi bi-file-earmark-word me-1"></i>Word</span>
+                            </div>
+                            <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/nueva_carta.php?volver=<?php echo urlencode('dashboard/maestro/index.php'); ?>"
+                               class="btn btn-success btn-descargar mt-2">
+                                <i class="bi bi-plus-circle me-1"></i>Crear carta
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6 col-lg-4">
+                        <div class="descarga-card">
+                            <div class="descarga-card-icon azul">
+                                <i class="bi bi-files"></i>
+                            </div>
+                            <div class="descarga-card-title">Consultar Cartas Responsivas</div>
+                            <div class="descarga-card-desc">
+                                Historial de cartas: descarga del Word, escaneos firmados, devoluciones y cancelaciones.
+                            </div>
+                            <div class="descarga-card-meta">
+                                <span class="badge bg-success"><?php echo (int) $cr_conteos['vigentes']; ?> vigentes</span>
+                                <?php if ((int) $cr_conteos['sin_firma'] > 0): ?>
+                                    <span class="badge bg-warning text-dark"><?php echo (int) $cr_conteos['sin_firma']; ?> sin escaneo firmado</span>
+                                <?php endif; ?>
+                            </div>
+                            <a href="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/cartas_responsivas/listado_cartas.php"
+                               class="btn btn-outline-primary btn-descargar mt-2">
+                                <i class="bi bi-search me-1"></i>Consultar cartas
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
             <!-- =========================================================
                  SECCION: MANTENIMIENTOS DE TI

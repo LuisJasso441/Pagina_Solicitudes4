@@ -8,6 +8,7 @@ session_start();
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../includes/functions.php';
+require_once __DIR__ . '/../../../includes/sistemas/fotos_equipo_funciones.php';
 
 if (!isset($_SESSION['usuario_id'])) {
     header('Location: ' . URL_BASE . 'auth/InicioSesion.php');
@@ -135,7 +136,7 @@ $tipos_equipo = [
                 <?php endif; ?>
 
                 <form action="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/procesar_equipo.php" 
-                      method="POST" id="formEditarEquipo">
+                      method="POST" id="formEditarEquipo" enctype="multipart/form-data">
                     <input type="hidden" name="accion" value="editar">
                     <input type="hidden" name="equipo_id" value="<?php echo $equipo_id; ?>">
                     <input type="hidden" name="volver_id" value="<?php echo $volver_id; ?>">
@@ -196,7 +197,59 @@ $tipos_equipo = [
                                             <div class="col-md-4">
                                                 <label class="form-label">Modelo</label>
                                                 <input type="text" name="modelo" class="form-control" 
-                                                       value="<?php echo htmlspecialchars($form_data['modelo'] ?? ''); ?>">
+                                                       value="<?php echo htmlspecialchars($form_data['modelo'] ?? ''); ?>"
+                                                       maxlength="100" placeholder="Ej: V241E, Latitude 5490">
+                                            </div>
+
+                                            <!-- Datos de Celular (solo tipo Celular) -->
+                                            <div class="col-12" id="grupoCelular" style="display:none;">
+                                                <div class="row g-3">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label">IMEI</label>
+                                                        <input type="text" name="celular_imei" id="inputCelularImei" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_imei'] ?? ''); ?>"
+                                                               maxlength="50" placeholder="15 d&iacute;gitos (doble SIM: IMEI1 / IMEI2)"
+                                                               style="font-family:monospace;">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label"># Celular</label>
+                                                        <input type="text" name="celular_numero" id="inputCelularNumero" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_numero'] ?? ''); ?>"
+                                                               maxlength="20" placeholder="Ej: 444 123 4567">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label">Contrase&ntilde;a</label>
+                                                        <input type="text" name="celular_contrasena" id="inputCelularContrasena" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_contrasena'] ?? ''); ?>"
+                                                               maxlength="100" autocomplete="off" placeholder="PIN o patr&oacute;n de desbloqueo">
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Fotos del equipo (solo tipos que llevan carta responsiva) -->
+                                            <div class="col-12" id="grupoFotos" style="display:none;">
+                                                <div class="row g-3">
+                                                    <?php foreach (fe_lados() as $lado_f => $texto_f): $ruta_f = $equipo['foto_' . $lado_f] ?? ''; ?>
+                                                    <div class="col-md-6">
+                                                        <label class="form-label">Foto: <?php echo $texto_f; ?></label>
+                                                        <?php if (fe_foto_existe($ruta_f)): ?>
+                                                            <div class="mb-2">
+                                                                <img src="<?php echo htmlspecialchars(fe_url_foto($equipo_id, $lado_f, $ruta_f)); ?>"
+                                                                     alt="<?php echo $texto_f; ?>" style="max-width:100%;max-height:160px;border-radius:8px;border:1px solid #e5e7eb;">
+                                                            </div>
+                                                            <div class="form-check mb-2">
+                                                                <input class="form-check-input" type="checkbox" name="quitar_foto_<?php echo $lado_f; ?>" value="1" id="quitar_foto_<?php echo $lado_f; ?>">
+                                                                <label class="form-check-label small" for="quitar_foto_<?php echo $lado_f; ?>">Quitar esta foto</label>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                        <input type="file" name="foto_<?php echo $lado_f; ?>" class="form-control" accept=".jpg,.jpeg,.png">
+                                                        <small class="text-muted"><?php echo fe_foto_existe($ruta_f) ? 'Para reemplazarla, sube otra.' : 'JPG o PNG, m&aacute;x. 10 MB.'; ?></small>
+                                                    </div>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                                <small class="text-muted d-block mt-1">
+                                                    <i class="bi bi-info-circle"></i> Se guardan en la carpeta del C&oacute;digo Interno y se usan en la Carta Responsiva.
+                                                </small>
                                             </div>
                                         </div>
                                     </div>
@@ -334,6 +387,13 @@ $tipos_equipo = [
     // Muestra/oculta los campos según el tipo.
     // limpiar = true solo cuando el usuario cambia el tipo; al cargar la página
     // NO se borra nada para no perder datos que ya existen en la base.
+    // Fotos del equipo: solo laptop, celular, All In One, PC y computadora
+    const TIPOS_CON_FOTOS = <?php echo json_encode(cr_tipos_permitidos()); ?>;
+    function actualizarCamposFotos(tipo) {
+        const grupo = document.getElementById('grupoFotos');
+        if (grupo) grupo.style.display = TIPOS_CON_FOTOS.includes(tipo) ? '' : 'none';
+    }
+
     function actualizarCamposPorTipo(tipo, limpiar) {
         const grupoHost = document.getElementById('grupoHostname');
         const inputHost = document.getElementById('inputHostname');
@@ -343,6 +403,19 @@ $tipos_equipo = [
 
         const grupoPrincipal = document.getElementById('grupoEquipoPrincipal');
         if (grupoPrincipal) grupoPrincipal.style.display = TIPOS_PERIFERICOS.includes(tipo) ? '' : 'none';
+
+        // IMEI / # Celular / Contraseña: solo para Celular
+        const grupoCelular = document.getElementById('grupoCelular');
+        const esCelular = (tipo === 'celular');
+        if (grupoCelular) grupoCelular.style.display = esCelular ? '' : 'none';
+        if (limpiar && !esCelular) {
+            ['inputCelularImei', 'inputCelularNumero', 'inputCelularContrasena'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+        }
+
+        actualizarCamposFotos(tipo);
     }
 
     function seleccionarTipo(tipo) {
@@ -356,8 +429,8 @@ $tipos_equipo = [
     actualizarCamposPorTipo(document.getElementById('inputTipoEquipo').value, false);
 
     // =====================================================================
-    // VALIDACI?N: los dos usuarios asignados no pueden ser la misma persona
-    // (Esta es solo una ayuda visual; la validaci?n real va en el servidor)
+    // VALIDACIÓN: los dos usuarios asignados no pueden ser la misma persona
+    // (Esta es solo una ayuda visual; la validación real va en el servidor)
     // =====================================================================
     (function () {
         const u1 = document.getElementById('usuario_asignado_id');

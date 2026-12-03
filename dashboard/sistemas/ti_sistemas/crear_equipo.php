@@ -8,6 +8,7 @@ session_start();
 require_once __DIR__ . '/../../../config/config.php';
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../includes/functions.php';
+require_once __DIR__ . '/../../../includes/sistemas/fotos_equipo_funciones.php';
 
 if (!isset($_SESSION['usuario_id'])) {
     header('Location: ' . URL_BASE . 'auth/InicioSesion.php');
@@ -114,7 +115,7 @@ $tipos_equipo = [
                 <?php endif; ?>
 
                 <form action="<?php echo URL_BASE; ?>dashboard/sistemas/ti_sistemas/procesar_equipo.php" 
-                      method="POST" id="formCrearEquipo">
+                      method="POST" id="formCrearEquipo" enctype="multipart/form-data">
                     <input type="hidden" name="accion" value="crear">
                     
                     <div class="row">
@@ -184,6 +185,50 @@ $tipos_equipo = [
                                                 <input type="text" name="modelo" class="form-control" 
                                                        value="<?php echo htmlspecialchars($form_data['modelo'] ?? ''); ?>"
                                                        maxlength="100" placeholder="Ej: V241E, Latitude 5490">
+                                            </div>
+
+                                            <!-- Datos de Celular (solo tipo Celular) -->
+                                            <div class="col-12" id="grupoCelular" style="display:none;">
+                                                <div class="row g-3">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label">IMEI</label>
+                                                        <input type="text" name="celular_imei" id="inputCelularImei" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_imei'] ?? ''); ?>"
+                                                               maxlength="50" placeholder="15 d&iacute;gitos (doble SIM: IMEI1 / IMEI2)"
+                                                               style="font-family:monospace;">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label"># Celular</label>
+                                                        <input type="text" name="celular_numero" id="inputCelularNumero" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_numero'] ?? ''); ?>"
+                                                               maxlength="20" placeholder="Ej: 444 123 4567">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label">Contrase&ntilde;a</label>
+                                                        <input type="text" name="celular_contrasena" id="inputCelularContrasena" class="form-control"
+                                                               value="<?php echo htmlspecialchars($form_data['celular_contrasena'] ?? ''); ?>"
+                                                               maxlength="100" autocomplete="off" placeholder="PIN o patr&oacute;n de desbloqueo">
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Fotos del equipo (solo tipos que llevan carta responsiva) -->
+                                            <div class="col-12" id="grupoFotos" style="display:none;">
+                                                <div class="row g-3">
+                                                    <div class="col-md-6">
+                                                        <label class="form-label">Foto: Parte trasera</label>
+                                                        <input type="file" name="foto_trasera" class="form-control" accept=".jpg,.jpeg,.png">
+                                                        <small class="text-muted">JPG o PNG, m&aacute;x. 10 MB.</small>
+                                                    </div>
+                                                    <div class="col-md-6">
+                                                        <label class="form-label">Foto: Parte frontal</label>
+                                                        <input type="file" name="foto_frontal" class="form-control" accept=".jpg,.jpeg,.png">
+                                                        <small class="text-muted">JPG o PNG, m&aacute;x. 10 MB.</small>
+                                                    </div>
+                                                </div>
+                                                <small class="text-muted d-block mt-1">
+                                                    <i class="bi bi-info-circle"></i> Se guardan en la carpeta del C&oacute;digo Interno y se usan en la Carta Responsiva.
+                                                </small>
                                             </div>
                                         </div>
                                     </div>
@@ -356,17 +401,43 @@ $tipos_equipo = [
         if (!tieneHostname) input.value = '';
     }
 
+    // Muestra IMEI / # Celular / Contraseña solo para Celular;
+    // para cualquier otro tipo los oculta y los vacía.
+    function actualizarCamposCelular(tipo) {
+        const grupo = document.getElementById('grupoCelular');
+        if (!grupo) return;
+        const esCelular = (tipo === 'celular');
+        grupo.style.display = esCelular ? '' : 'none';
+        if (!esCelular) {
+            ['inputCelularImei', 'inputCelularNumero', 'inputCelularContrasena'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+        }
+    }
+
+     // Fotos del equipo: solo laptop, celular, All In One, PC y computadora
+    function actualizarCamposFotos(tipo) {
+        const grupo = document.getElementById('grupoFotos');
+        if (grupo) grupo.style.display = TIPOS_CON_FOTOS.includes(tipo) ? '' : 'none';
+    }
+    const TIPOS_CON_FOTOS = <?php echo json_encode(cr_tipos_permitidos()); ?>;
+
     function seleccionarTipo(tipo) {
         document.querySelectorAll('.tipo-card').forEach(c => c.classList.remove('selected'));
         event.currentTarget.closest('.tipo-card').classList.add('selected');
         document.getElementById('inputTipoEquipo').value = tipo;
         actualizarCampoEquipoPrincipal(tipo);
         actualizarCampoHostname(tipo);
+        actualizarCamposCelular(tipo);
+        actualizarCamposFotos(tipo);
     }
 
     // Al cargar (p. ej. si el formulario regresa con errores) respetar el tipo ya elegido
     actualizarCampoEquipoPrincipal(document.getElementById('inputTipoEquipo').value);
     actualizarCampoHostname(document.getElementById('inputTipoEquipo').value);
+    actualizarCamposCelular(document.getElementById('inputTipoEquipo').value);
+    actualizarCamposFotos(document.getElementById('inputTipoEquipo').value);
     
     // Validar antes de enviar
     document.getElementById('formCrearEquipo').addEventListener('submit', function(e) {
